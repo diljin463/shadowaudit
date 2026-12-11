@@ -3,262 +3,236 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ShadowAudit — Consumer Shield & Forensic Console</title>
+  <title>ShadowAudit v2.0 — Enterprise Algorithmic Forensic Console</title>
   <style>
     :root {
-      --bg: #0b1120;
-      --panel: #111827;
-      --border: #1f2937;
-      --text: #f3f4f6;
-      --muted: #9ca3af;
-      --accent: #38bdf8;
-      --danger: #f87171;
-      --success: #34d399;
-      --warn: #fbbf24;
+      --bg: #070b14; --panel: #0f172a; --border: #1e293b;
+      --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8;
+      --danger: #f87171; --success: #34d399; --warn: #fbbf24;
     }
     * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: system-ui, -apple-system, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      padding: 24px;
-    }
-    .container { max-width: 1120px; margin: 0 auto; }
-    header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      border-bottom: 1px solid var(--border);
-      padding-bottom: 16px;
-      margin-bottom: 24px;
-      flex-wrap: wrap;
-      gap: 12px;
-    }
-    h1 { margin: 0; font-size: 1.5rem; color: var(--accent); }
-    .subtitle { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
-    .pill {
-      background: #064e3b;
-      color: var(--success);
-      padding: 6px 12px;
-      border-radius: 999px;
-      font-size: 0.85rem;
-      font-weight: 600;
-    }
-    .controls {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 20px;
-      display: grid;
-      grid-template-columns: 1fr auto auto auto;
-      gap: 12px;
-      align-items: center;
-      margin-bottom: 24px;
-    }
-    input, select, button {
-      padding: 10px 14px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: #1f2937;
-      color: var(--text);
-      font-size: 0.95rem;
-    }
-    button {
-      background: var(--accent);
-      color: #0f172a;
-      font-weight: 700;
-      cursor: pointer;
-      border: none;
-    }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); padding: 20px; }
+    .container { max-width: 1200px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
+    h1 { margin: 0; font-size: 1.45rem; color: var(--accent); }
+    .sub { color: var(--muted); font-size: 0.85rem; margin-top: 4px; }
+    .pill { background: #064e3b; color: var(--success); padding: 6px 14px; border-radius: 999px; font-size: 0.82rem; font-weight: 700; }
+    .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 18px; }
+    .panel h2 { margin: 0 0 12px 0; font-size: 1.05rem; color: var(--accent); }
+    .control-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; align-items: end; }
+    label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 4px; }
+    input, select, button { width: 100%; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border); background: #1e293b; color: var(--text); font-size: 0.9rem; }
+    button { background: var(--accent); color: #090d16; font-weight: 700; cursor: pointer; border: none; }
     button:disabled { opacity: 0.5; cursor: not-allowed; }
-    .btn-secondary { background: #334155; color: var(--text); }
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-      gap: 16px;
-      margin-bottom: 24px;
-    }
-    .stat-card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 18px;
-    }
-    .stat-label { color: var(--muted); font-size: 0.82rem; text-transform: uppercase; }
-    .stat-value { font-size: 1.65rem; font-weight: 800; margin-top: 6px; }
-    .card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 20px;
-      margin-bottom: 20px;
-    }
-    .card h2 { margin-top: 0; font-size: 1.1rem; color: var(--accent); }
-    .violation-item {
-      border-left: 4px solid var(--danger);
-      background: #1e1b24;
-      padding: 12px 16px;
-      border-radius: 6px;
-      margin-bottom: 12px;
-    }
-    .violation-header { display: flex; justify-content: space-between; font-weight: 700; }
-    .hash-box {
-      font-family: ui-monospace, monospace;
-      background: #090d16;
-      padding: 10px;
-      border-radius: 6px;
-      font-size: 0.82rem;
-      word-break: break-all;
-      color: var(--success);
-      border: 1px solid var(--border);
-    }
-    pre {
-      white-space: pre-wrap;
-      background: #090d16;
-      padding: 16px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      font-family: ui-monospace, monospace;
-      font-size: 0.85rem;
-      line-height: 1.5;
-      max-height: 420px;
-      overflow-y: auto;
-    }
-    @media (max-width: 820px) { .controls { grid-template-columns: 1fr; } }
+    .btn-zip { background: var(--success); color: #052e16; }
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .stat { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    .stat .lbl { font-size: 0.76rem; color: var(--muted); text-transform: uppercase; }
+    .stat .val { font-size: 1.5rem; font-weight: 800; margin-top: 6px; }
+    .log-box { font-family: ui-monospace, monospace; background: #04070d; border: 1px solid var(--border); border-radius: 8px; padding: 12px; font-size: 0.82rem; color: #7dd3fc; max-height: 160px; overflow-y: auto; }
+    .violation { border-left: 4px solid var(--danger); background: #1c1622; padding: 12px; border-radius: 6px; margin-bottom: 10px; }
+    .mono-box { font-family: ui-monospace, monospace; background: #04070d; border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-size: 0.8rem; word-break: break-all; color: var(--success); margin-top: 6px; }
+    pre { white-space: pre-wrap; background: #04070d; padding: 14px; border-radius: 8px; border: 1px solid var(--border); font-family: ui-monospace, monospace; font-size: 0.83rem; max-height: 360px; overflow-y: auto; }
   </style>
 </head>
 <body>
   <div class="container">
     <header>
       <div>
-        <h1>ShadowAudit — Algorithmic Pricing & Dark-Pattern Shield</h1>
-        <div class="subtitle">Twin-Persona CDP Wiretap • RFC 8785 SHA-256 Vault • CCPA 2023 & E-Commerce Rules 2026</div>
+        <h1>ShadowAudit v2.0 — Enterprise Algorithmic Forensic Console</h1>
+        <div class="sub">Multi-Trial EconML/SciPy • Ed25519 Merkle Log • ISO 28500 WARC • CCPA 2023 &amp; E-Commerce Rules 2026</div>
       </div>
-      <div class="pill" id="vault-badge">Vault Status: Checking...</div>
+      <div class="pill" id="vault-badge">Vault: Verifying...</div>
     </header>
 
-    <div class="controls">
-      <select id="preset-select" onchange="applyPreset()">
-        <option value="http://127.0.0.1:8001/product/SM-HEADPHONES-01">ShadowMart: AeroBeat Headphones (Port 8001)</option>
-        <option value="http://127.0.0.1:8001/product/SM-WATCH-02">ShadowMart: PulseFit Smartwatch (Port 8001)</option>
-        <option value="http://127.0.0.1:8002/ride/BLR-AIRPORT">ShadowRide: BLR Airport WebSocket Fare (Port 8002)</option>
-        <option value="http://127.0.0.1:8002/ride/COK-INFOPARK">ShadowRide: Kochi InfoPark WebSocket Fare (Port 8002)</option>
-      </select>
-      <input type="text" id="complainant-input" value="Diljin C. J." placeholder="Consumer Name for Notice" />
-      <button id="run-btn" onclick="runFullAudit()">Run Twin Forensic Audit</button>
-      <button class="btn-secondary" onclick="verifyVault()">Verify Hash Chain</button>
+    <div class="panel">
+      <h2>1. Twin Persona &amp; Multi-Trial Experiment Configurator</h2>
+      <div class="control-grid">
+        <div style="grid-column: span 2;">
+          <label>Target Platform Endpoint</label>
+          <select id="target-url">
+            <option value="http://127.0.0.1:8001/product/SM-HEADPHONES-01">ShadowMart: AeroBeat Headphones (Port 8001)</option>
+            <option value="http://127.0.0.1:8001/product/SM-WATCH-02">ShadowMart: PulseFit Smartwatch (Port 8001)</option>
+            <option value="http://127.0.0.1:8002/ride/BLR-AIRPORT">ShadowRide: BLR Airport WebSocket (Port 8002)</option>
+            <option value="http://127.0.0.1:8002/ride/COK-INFOPARK">ShadowRide: Kochi InfoPark WebSocket (Port 8002)</option>
+          </select>
+        </div>
+        <div>
+          <label>Treatment Device OS</label>
+          <select id="treat-device">
+            <option value="ios">iOS (iPhone 18.1)</option>
+            <option value="android">Android (Pixel 9)</option>
+          </select>
+        </div>
+        <div>
+          <label>Treatment City Tier</label>
+          <select id="treat-city">
+            <option value="metro">Metro (Tier-1)</option>
+            <option value="tier2">Tier-2 City</option>
+          </select>
+        </div>
+        <div>
+          <label>Battery % (1–100)</label>
+          <input type="number" id="treat-battery" value="12" min="1" max="100" />
+        </div>
+        <div>
+          <label>Interleaved Trials (N)</label>
+          <select id="trial-count">
+            <option value="3" selected>3 Paired Trials (6 Browsers)</option>
+            <option value="1">1 Paired Trial (Fast)</option>
+            <option value="5">5 Paired Trials (10 Browsers)</option>
+          </select>
+        </div>
+        <div>
+          <label>Complainant Name</label>
+          <input type="text" id="complainant" value="Diljin C. J." />
+        </div>
+        <div>
+          <button id="run-btn" onclick="startLiveStreamAudit()">Run Live SSE Audit</button>
+        </div>
+        <div>
+          <button class="btn-zip" id="zip-btn" disabled onclick="downloadCourtZip()">Download .ZIP Dossier</button>
+        </div>
+      </div>
+      <div style="margin-top: 12px;">
+        <label>Real-Time Server-Sent Events (SSE) Telemetry Log</label>
+        <div class="log-box" id="sse-log">Ready. Select target &amp; persona parameters, then click "Run Live SSE Audit".</div>
+      </div>
     </div>
 
-    <div class="grid">
-      <div class="stat-card">
-        <div class="stat-label">Control Baseline Total</div>
-        <div class="stat-value" id="ctrl-price">--</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Treatment Persona Total</div>
-        <div class="stat-value" id="treat-price" style="color: var(--danger);">--</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Total Hidden Overcharge</div>
-        <div class="stat-value" id="overcharge" style="color: var(--warn);">--</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Forensic Risk Score</div>
-        <div class="stat-value" id="risk-score">--</div>
-      </div>
+    <div class="stats-grid">
+      <div class="stat"><div class="lbl">Control Mean Total</div><div class="val" id="ctrl-val">--</div></div>
+      <div class="stat"><div class="lbl">Treatment Mean Total</div><div class="val" id="treat-val" style="color:var(--danger)">--</div></div>
+      <div class="stat"><div class="lbl">Hidden Overcharge</div><div class="val" id="delta-val" style="color:var(--warn)">--</div></div>
+      <div class="stat"><div class="lbl">SciPy p-value / Risk</div><div class="val" id="stat-val">--</div></div>
     </div>
 
-    <div class="card">
-      <h2>Detected Statutory Violations (CCPA 2023 & E-Commerce Amendment Rules 2026)</h2>
-      <div id="violations-list" style="color: var(--muted);">Click "Run Twin Forensic Audit" to inspect a target platform.</div>
+    <div class="panel">
+      <h2>2. Statutory Violations &amp; 2026 E-Commerce Amendment Rules</h2>
+      <div id="violations-box" style="color:var(--muted)">Awaiting forensic run...</div>
     </div>
 
-    <div class="card">
-      <h2>Stage 3 — Tamper-Evident Cryptographic Seal (RFC 8785 JCS + SHA-256)</h2>
-      <div id="seal-info" style="color: var(--muted); margin-bottom: 8px;">No audit sealed in this session yet.</div>
-      <div class="hash-box" id="seal-hash">SHA-256 digest will appear here...</div>
+    <div class="panel">
+      <h2>3. Cryptographic Attestations (Ed25519 + RFC 6962 Merkle Root + ISO 28500 WARC)</h2>
+      <div id="crypto-meta" style="color:var(--muted); font-size:0.85rem;">No audit sealed yet.</div>
+      <div class="mono-box" id="hash-box">SHA-256 Record Hash &amp; Merkle Root will appear here...</div>
     </div>
 
-    <div class="card">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-        <h2 style="margin:0;">Stage 5 — Grounded Section 35 Legal Notice & Redressal Draft</h2>
-        <button class="btn-secondary" onclick="copyNotice()">Copy Legal Notice</button>
-      </div>
-      <pre id="legal-notice">Legal notice will be generated automatically after an audit completes...</pre>
+    <div class="panel">
+      <h2>4. Grounded Section 35 Legal Notice (NCH 1915 &amp; e-Jagriti Ready)</h2>
+      <pre id="notice-box">Legal notice will appear automatically after audit completion...</pre>
     </div>
   </div>
 
   <script>
+    let latestAuditId = null;
+
+    function parseEventData(raw) {
+      let parsed = raw;
+      while (typeof parsed === "string") {
+        parsed = JSON.parse(parsed);
+      }
+      return parsed;
+    }
+
     async function verifyVault() {
       const badge = document.getElementById("vault-badge");
       try {
         const res = await fetch("/api/v1/vault/verify");
-        const data = await res.json();
-        if (data.chain_intact) {
-          badge.textContent = `Vault Intact (${data.total_sealed_records} Sealed Records)`;
-          badge.style.background = "#064e3b";
-          badge.style.color = "#34d399";
-        } else {
-          badge.textContent = `TAMPER ALERT at Seq #${data.broken_at_seq}!`;
-          badge.style.background = "#7f1d1d";
-          badge.style.color = "#fca5a5";
-        }
+        const d = await res.json();
+        badge.textContent = d.chain_intact
+          ? `Ed25519 Merkle Vault Intact (${d.total_sealed_records} Records)`
+          : `TAMPER ALERT at Seq #${d.broken_at_seq}!`;
       } catch (e) {
         badge.textContent = "Vault Offline";
       }
     }
 
-    async function runFullAudit() {
+    function appendLog(msg) {
+      const box = document.getElementById("sse-log");
+      box.innerHTML += `<div>&gt; ${msg}</div>`;
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function startLiveStreamAudit() {
       const btn = document.getElementById("run-btn");
-      const targetUrl = document.getElementById("preset-select").value;
-      const complainant = document.getElementById("complainant-input").value || "Aggrieved Consumer";
-
+      const zipBtn = document.getElementById("zip-btn");
       btn.disabled = true;
-      btn.textContent = "Probing Twin Browsers...";
+      zipBtn.disabled = true;
+      document.getElementById("sse-log").innerHTML = "";
 
-      try {
-        const url = `/api/v1/audit-and-notice?target_url=${encodeURIComponent(targetUrl)}&dark_mode=true&complainant_name=${encodeURIComponent(complainant)}`;
-        const res = await fetch(url, { method: "POST" });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "Audit request failed");
+      const params = new URLSearchParams({
+        target_url: document.getElementById("target-url").value,
+        trials: document.getElementById("trial-count").value,
+        treatment_device: document.getElementById("treat-device").value,
+        treatment_city_tier: document.getElementById("treat-city").value,
+        treatment_battery: document.getElementById("treat-battery").value,
+        treatment_logged_in: "true",
+        complainant_name: document.getElementById("complainant").value || "Diljin C. J."
+      });
 
-        const m = data.forensic_report.metrics;
-        document.getElementById("ctrl-price").textContent = "₹" + m.control_total_inr;
-        document.getElementById("treat-price").textContent = "₹" + m.treatment_total_inr;
-        document.getElementById("overcharge").textContent = "+₹" + m.total_hidden_overcharge_inr;
-        document.getElementById("risk-score").textContent = data.forensic_report.forensic_risk_score + " / 100";
+      const es = new EventSource(`/api/v1/audit/stream?${params.toString()}`);
 
-        const vList = document.getElementById("violations-list");
-        vList.innerHTML = data.forensic_report.violations.map(v => `
-          <div class="violation-item">
-            <div class="violation-header">
-              <span>${v.code} (${v.severity})</span>
-              <span style="color: var(--warn);">₹${v.amount_inr}</span>
+      es.addEventListener("progress", (e) => {
+        const d = parseEventData(e.data);
+        appendLog(`[STAGE ${d.stage}] ${d.msg}`);
+      });
+
+      es.addEventListener("complete", async (e) => {
+        es.close();
+        const data = parseEventData(e.data);
+        latestAuditId = data.audit_id;
+        appendLog(`[DONE] Sealed Audit ${data.audit_id} with Ed25519 + Merkle Root!`);
+
+        const r = data.forensic_report;
+        const m = r.metrics;
+        const s = r.statistical_proof || {};
+
+        document.getElementById("ctrl-val").textContent = "₹" + (s.control_mean_inr ?? m.control_total_inr);
+        document.getElementById("treat-val").textContent = "₹" + (s.treatment_mean_inr ?? m.treatment_total_inr);
+        document.getElementById("delta-val").textContent = "+₹" + m.total_hidden_overcharge_inr;
+        document.getElementById("stat-val").textContent = `p=${s.p_value ?? "N/A"} | ${r.forensic_risk_score}/100`;
+
+        document.getElementById("violations-box").innerHTML = r.violations.map(v => `
+          <div class="violation">
+            <div style="display:flex; justify-content:space-between; font-weight:700;">
+              <span>${v.code} — ${v.title} (${v.severity})</span>
+              <span style="color:var(--warn)">₹${v.amount_inr}</span>
             </div>
-            <div style="font-size:0.85rem; color:#93c5fd; margin:4px 0;">${v.statute}</div>
-            <div style="font-size:0.9rem;">${v.evidence}</div>
+            <div style="font-size:0.83rem; color:#93c5fd; margin:4px 0;">${v.statute}</div>
+            <div style="font-size:0.88rem;">${v.evidence}</div>
           </div>
         `).join("");
 
-        document.getElementById("seal-info").textContent =
-          `Audit ID: ${data.audit_id} | Sealed At: ${data.cryptographic_seal.sealed_at} | Standard: ${data.cryptographic_seal.canonicalization_standard}`;
-        document.getElementById("seal-hash").textContent = data.cryptographic_seal.record_hash;
-        document.getElementById("legal-notice").textContent = data.legal_notice.notice_text;
+        const seal = data.cryptographic_seal;
+        document.getElementById("crypto-meta").textContent =
+          `Audit ID: ${data.audit_id} | WARC: ${seal.iso_warc_archive.warc_file_path} (${seal.iso_warc_archive.warc_size_bytes} bytes) | RFC 3161: ${seal.rfc3161_timestamp.rfc3161_mode}`;
+        document.getElementById("hash-box").textContent =
+          `SHA-256: ${seal.record_hash} | Merkle Root: ${seal.merkle_transparency_proof.merkle_root} | Ed25519 Sig: ${seal.ed25519_signature.signature_b64.slice(0, 44)}...`;
 
-        await verifyVault();
-      } catch (err) {
-        alert("Audit Error: " + err.message + "\n\nMake sure the selected target testbed (port 8001 or 8002) is running!");
-      } finally {
+        document.getElementById("notice-box").textContent = data.legal_notice.notice_text;
+
         btn.disabled = false;
-        btn.textContent = "Run Twin Forensic Audit";
-      }
+        zipBtn.disabled = false;
+        await verifyVault();
+      });
+
+      es.addEventListener("error", (e) => {
+        es.close();
+        btn.disabled = false;
+        if (e.data) {
+          const errObj = parseEventData(e.data);
+          appendLog(`[BACKEND ERROR] ${errObj.detail || JSON.stringify(errObj)}`);
+        } else {
+          appendLog("[ERROR] SSE connection closed unexpectedly. Check port 8000 terminal.");
+        }
+      });
     }
 
-    function copyNotice() {
-      const text = document.getElementById("legal-notice").textContent;
-      navigator.clipboard.writeText(text);
-      alert("Legal notice copied to clipboard!");
+    function downloadCourtZip() {
+      if (!latestAuditId) return;
+      const name = encodeURIComponent(document.getElementById("complainant").value || "Diljin C. J.");
+      window.location.href = `/api/v1/vault/export/${latestAuditId}?complainant_name=${name}`;
     }
 
     verifyVault();

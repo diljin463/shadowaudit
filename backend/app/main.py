@@ -1,121 +1,281 @@
+import asyncio
 import uuid
+from collections.abc import AsyncIterable
 from pathlib import Path
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
 
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse, Response
+from fastapi.sse import EventSourceResponse, ServerSentEvent
+from opentelemetry import trace
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+from opentelemetry.sdk.trace import TracerProvider
+
+from backend.app.calibration.personas import PersonaProfile, TWIN_PERSONAS
 from backend.app.forensics.analyzer import analyze_twin_telemetry
+from backend.app.forensics.rules_engine import (
+    StatutoryRuleCreate,
+    get_active_rules,
+    upsert_statutory_rule,
+)
 from backend.app.legal.generator import generate_legal_notice
+from backend.app.legal.vision_auditor import audit_screenshot_dark_patterns
 from backend.app.telemetry.wiretap import run_twin_probe
-from backend.app.vault.ledger import list_recent_audits, seal_evidence_record, verify_vault_chain
+from backend.app.vault.exporter import build_verifiable_evidence_zip
+from backend.app.vault.ledger import (
+    fetch_sealed_audit,
+    seal_evidence_record_v2,
+    verify_vault_chain,
+)
+
+trace.set_tracer_provider(TracerProvider())
+tracer = trace.get_tracer("shadowaudit.forensics")
 
 FRONTEND_PATH = Path(__file__).resolve().parents[2] / "frontend" / "index.html"
 
 app = FastAPI(
-    title="ShadowAudit Forensic Engine",
-    description="End-to-End Algorithmic Pricing & Dark-Pattern Audit Platform (CCPA 2023 & E-Commerce Rules 2026)",
-    version="1.0.0",
+    title="ShadowAudit v2.0 Enterprise Forensic Engine",
+    description="Multi-Trial Algorithmic Pricing Auditor • Ed25519 Merkle Log • ISO 28500 WARC • CCPA 2023 & E-Commerce Rules 2026",
+    version="2.0.0",
 )
+FastAPIInstrumentor.instrument_app(app)
+
+
+def _build_custom_treatment_persona(
+    device: str,
+    city_tier: str,
+    battery_pct: int,
+    logged_in: bool,
+) -> PersonaProfile:
+    base = TWIN_PERSONAS["treatment"]
+    ua = (
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1"
+        if device == "ios"
+        else "Mozilla/5.0 (Linux; Android 15; Pixel 9 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+    )
+    return PersonaProfile(
+        persona_id=f"custom_{device}_{city_tier}_bat{battery_pct}",
+        role="treatment",
+        label=f"Custom Treatment ({device.upper()} / {city_tier} / {'Logged-In' if logged_in else 'Guest'} / {battery_pct}% Battery)",
+        device=device,  # type: ignore[arg-type]
+        city_tier=city_tier,  # type: ignore[arg-type]
+        battery_pct=battery_pct,
+        logged_in=logged_in,
+        user_agent=ua,
+        viewport=base.viewport,
+    )
 
 
 @app.get("/")
 async def root():
     return {
-        "service": "ShadowAudit",
-        "version": "1.0.0",
-        "dashboard_url": "http://127.0.0.1:8000/dashboard",
-        "api_docs_url": "http://127.0.0.1:8000/docs",
+        "service": "ShadowAudit Enterprise Forensic Engine",
+        "version": "2.0.0",
+        "dashboard": "http://127.0.0.1:8000/dashboard",
+        "api_docs": "http://127.0.0.1:8000/docs",
     }
 
 
 @app.get("/dashboard")
 async def serve_dashboard():
-    """Serves the ShadowAudit Consumer Shield single-page web console."""
     if not FRONTEND_PATH.exists():
         raise HTTPException(status_code=404, detail="frontend/index.html not found")
     return FileResponse(FRONTEND_PATH)
 
 
-@app.get("/health")
-async def health_check():
-    return {"status": "ok", "stage": "v1.0-complete-pipeline"}
+@app.get("/api/v1/rules")
+async def list_statutory_rules():
+    """Lists all active CCPA 2023 & E-Commerce Amendment Rules 2026 detectors."""
+    return {"rules": list(get_active_rules().values())}
 
 
-@app.post("/api/v1/probe")
-async def trigger_twin_probe(
-    target_url: str = Query(default="http://127.0.0.1:8001/product/SM-HEADPHONES-01"),
-    dark_mode: bool = Query(default=True),
-):
-    """Stages 1-2: Runs twin-persona browser telemetry wiretap only."""
-    try:
-        return await run_twin_probe(target_url=target_url, dark_mode=dark_mode)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Probe failed: {type(exc).__name__}: {exc}")
-
-
-@app.post("/api/v1/audit")
-async def run_full_forensic_audit(
-    target_url: str = Query(default="http://127.0.0.1:8001/product/SM-HEADPHONES-01"),
-    dark_mode: bool = Query(default=True),
-):
-    """Stages 1-4: Twin Probe -> Causal & Legal Analysis -> RFC 8785 SHA-256 Vault Seal."""
-    try:
-        probe_data = await run_twin_probe(target_url=target_url, dark_mode=dark_mode)
-        forensic_report = analyze_twin_telemetry(probe_data)
-
-        audit_id = f"AUD-{uuid.uuid4().hex[:12].upper()}"
-        evidence_bundle = {
-            "audit_id": audit_id,
-            "target_url": target_url,
-            "probe_telemetry": probe_data,
-            "forensic_report": forensic_report,
-        }
-        cryptographic_seal = seal_evidence_record(
-            audit_id=audit_id,
-            target_url=target_url,
-            evidence_bundle=evidence_bundle,
-        )
-
-        return {
-            "audit_id": audit_id,
-            "cryptographic_seal": cryptographic_seal,
-            "forensic_report": forensic_report,
-        }
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Audit failed: {type(exc).__name__}: {exc}")
+@app.post("/api/v1/rules")
+async def create_or_update_rule(rule: StatutoryRuleCreate):
+    """Adds or modifies a statutory compliance rule live without restarting the server."""
+    saved = upsert_statutory_rule(rule)
+    return {"status": "saved", "rule": saved}
 
 
 @app.post("/api/v1/audit-and-notice")
-async def run_audit_and_generate_notice(
+async def run_enterprise_audit(
     target_url: str = Query(default="http://127.0.0.1:8001/product/SM-HEADPHONES-01"),
     dark_mode: bool = Query(default=True),
+    trials: int = Query(default=3, ge=1, le=5),
+    treatment_device: str = Query(default="ios"),
+    treatment_city_tier: str = Query(default="metro"),
+    treatment_battery: int = Query(default=12, ge=1, le=100),
+    treatment_logged_in: bool = Query(default=True),
     complainant_name: str = Query(default="Diljin C. J."),
+    enable_network_tsa: bool = Query(default=False),
 ):
-    """Full 6-Stage Pipeline: Probe -> Causal Audit -> SHA-256 Seal -> Grounded Legal Notice."""
-    audit_output = await run_full_forensic_audit(target_url=target_url, dark_mode=dark_mode)
-    legal_notice = generate_legal_notice(
-        audit_id=audit_output["audit_id"],
-        target_url=target_url,
-        forensic_report=audit_output["forensic_report"],
-        cryptographic_seal=audit_output["cryptographic_seal"],
-        complainant_name=complainant_name,
+    """Executes the full v2.0 Enterprise Forensic Pipeline."""
+    try:
+        audit_id = f"AUD-{uuid.uuid4().hex[:12].upper()}"
+        custom_treat = _build_custom_treatment_persona(
+            treatment_device, treatment_city_tier, treatment_battery, treatment_logged_in
+        )
+
+        with tracer.start_as_current_span("twin_multi_trial_probe"):
+            probe_data = await run_twin_probe(
+                target_url=target_url,
+                dark_mode=dark_mode,
+                trials=trials,
+                audit_id=audit_id,
+                treatment_persona=custom_treat,
+            )
+
+        with tracer.start_as_current_span("econometric_and_regulatory_analysis"):
+            forensic_report = analyze_twin_telemetry(probe_data)
+            vision_report = audit_screenshot_dark_patterns(
+                probe_data["treatment_capture"].get("screenshot_path")
+            )
+            forensic_report["vision_audit"] = vision_report
+
+        with tracer.start_as_current_span("cryptographic_merkle_warc_seal"):
+            evidence_bundle = {
+                "audit_id": audit_id,
+                "target_url": target_url,
+                "probe_telemetry": probe_data,
+                "forensic_report": forensic_report,
+            }
+            seal = await seal_evidence_record_v2(
+                audit_id=audit_id,
+                target_url=target_url,
+                evidence_bundle=evidence_bundle,
+                enable_network_tsa=enable_network_tsa,
+            )
+
+        with tracer.start_as_current_span("legal_notice_generation"):
+            legal_notice = generate_legal_notice(
+                audit_id=audit_id,
+                target_url=target_url,
+                forensic_report=forensic_report,
+                cryptographic_seal=seal,
+                complainant_name=complainant_name,
+            )
+
+        return {
+            "audit_id": audit_id,
+            "cryptographic_seal": seal,
+            "forensic_report": forensic_report,
+            "legal_notice": legal_notice,
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Enterprise Audit failed: {type(exc).__name__}: {exc}")
+
+
+@app.get("/api/v1/audit/stream", response_class=EventSourceResponse)
+async def stream_enterprise_audit(
+    target_url: str = Query(default="http://127.0.0.1:8001/product/SM-HEADPHONES-01"),
+    trials: int = Query(default=3, ge=1, le=5),
+    treatment_device: str = Query(default="ios"),
+    treatment_city_tier: str = Query(default="metro"),
+    treatment_battery: int = Query(default=12, ge=1, le=100),
+    treatment_logged_in: bool = Query(default=True),
+    complainant_name: str = Query(default="Diljin C. J."),
+) -> AsyncIterable[ServerSentEvent]:
+    """Real-time Server-Sent Events (SSE) telemetry stream for the v2.0 Command Center."""
+    audit_id = f"AUD-{uuid.uuid4().hex[:12].upper()}"
+    yield ServerSentEvent(
+        event="progress",
+        data={"stage": 1, "msg": f"[{audit_id}] Calibrating Twin Personas & curl-cffi JA3/JA4 TLS baseline..."},
     )
-    return {
-        **audit_output,
-        "legal_notice": legal_notice,
-    }
+    await asyncio.sleep(0.05)
+
+    custom_treat = _build_custom_treatment_persona(
+        treatment_device, treatment_city_tier, treatment_battery, treatment_logged_in
+    )
+    yield ServerSentEvent(
+        event="progress",
+        data={"stage": 2, "msg": f"Launching {trials} randomized interleaved Patchright Chromium trials + PNG capture..."},
+    )
+
+    try:
+        probe_data = await run_twin_probe(
+            target_url=target_url,
+            dark_mode=True,
+            trials=trials,
+            audit_id=audit_id,
+            treatment_persona=custom_treat,
+        )
+        yield ServerSentEvent(
+            event="progress",
+            data={"stage": 3, "msg": "Running SciPy Welch's t-test, EconML DoubleML CATE & 2026 Rules engine..."},
+        )
+        forensic_report = analyze_twin_telemetry(probe_data)
+        forensic_report["vision_audit"] = audit_screenshot_dark_patterns(
+            probe_data["treatment_capture"].get("screenshot_path")
+        )
+
+        yield ServerSentEvent(
+            event="progress",
+            data={"stage": 4, "msg": "Archiving ISO 28500 WARC, computing RFC 8785 SHA-256, Ed25519 signature & Merkle root..."},
+        )
+        seal = await seal_evidence_record_v2(
+            audit_id=audit_id,
+            target_url=target_url,
+            evidence_bundle={
+                "audit_id": audit_id,
+                "target_url": target_url,
+                "probe_telemetry": probe_data,
+                "forensic_report": forensic_report,
+            },
+        )
+
+        yield ServerSentEvent(
+            event="progress",
+            data={"stage": 5, "msg": "Drafting grounded Section 35 Legal Notice (NCH 1915 / e-Jagriti)..."},
+        )
+        legal_notice = generate_legal_notice(
+            audit_id=audit_id,
+            target_url=target_url,
+            forensic_report=forensic_report,
+            cryptographic_seal=seal,
+            complainant_name=complainant_name,
+        )
+
+        yield ServerSentEvent(
+            event="complete",
+            data={
+                "audit_id": audit_id,
+                "cryptographic_seal": seal,
+                "forensic_report": forensic_report,
+                "legal_notice": legal_notice,
+            },
+        )
+    except Exception as exc:
+        yield ServerSentEvent(
+            event="error",
+            data={"detail": f"{type(exc).__name__}: {exc}"},
+        )
 
 
 @app.get("/api/v1/vault/verify")
 async def check_vault_integrity():
-    """Cryptographically verifies every RFC 8785 SHA-256 hash link in the evidence vault."""
     return verify_vault_chain()
 
 
-@app.get("/api/v1/vault/audits")
-async def get_audit_history(limit: int = Query(default=10, ge=1, le=50)):
-    """Lists recent tamper-evident audit seals stored in SQLite."""
-    return {"audits": list_recent_audits(limit=limit)}
+@app.get("/api/v1/vault/export/{audit_id}")
+async def export_forensic_zip(audit_id: str, complainant_name: str = Query(default="Diljin C. J.")):
+    """Exports a court-ready .zip containing ReportLab PDF Dossier, Ed25519 signature, WARC, and PNGs."""
+    sealed = fetch_sealed_audit(audit_id)
+    if not sealed:
+        raise HTTPException(status_code=404, detail=f"Audit {audit_id} not found in v2 vault.")
+
+    notice = generate_legal_notice(
+        audit_id=audit_id,
+        target_url=sealed["target_url"],
+        forensic_report=sealed["evidence_bundle"]["forensic_report"],
+        cryptographic_seal={
+            "record_hash": sealed["record_hash"],
+            "sealed_at": sealed["sealed_at"],
+        },
+        complainant_name=complainant_name,
+    )
+    zip_bytes = build_verifiable_evidence_zip(sealed, notice["notice_text"])
+    return Response(
+        content=zip_bytes,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{audit_id}_Court_Evidence_Pack.zip"'},
+    )
