@@ -1,0 +1,13 @@
+fastapi[standard]==0.167.0
+pydantic==2.14.4
+pydantic-settings==2.8.1
+sqlalchemy[asyncio]==2.1.10
+asyncpg==0.30.0
+redis==8.2.0
+celery==5.7.0
+patchright==1.64.4
+curl-cffi==0.17.1
+rfc8785==0.1.4
+httpx==0.28.1
+pytest==8.3.5
+pytest-asyncio==0.25.3

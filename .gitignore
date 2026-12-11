@@ -1,0 +1,23 @@
+# Secrets & local environment
+.env
+.env.local
+*.pem
+*.tsr
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Node / Next.js
+frontend/node_modules/
+frontend/.next/
+npm-debug.log*
+
+# OS & Editor clutter
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
