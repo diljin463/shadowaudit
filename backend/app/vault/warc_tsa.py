@@ -69,14 +69,19 @@ def write_iso_warc_archive(
     }
 
 
+def _build_rfc3161_tsq_der(digest_hex: str) -> bytes:
+    """Builds an RFC 3161 TimeStampReq DER payload via TimestampRequestBuilder().data(...).build()."""
+    ts_req = TimestampRequestBuilder().data(digest_hex.encode("utf-8")).build()
+    return ts_req.as_bytes()
+
+
 async def request_rfc3161_timestamp(
     digest_hex: str,
     tsa_url: str = DEFAULT_TSA_URL,
     enable_network_tsa: bool = False,
 ) -> dict[str, Any]:
-    """Builds an RFC 3161 TimeStampReq via TimestampRequestBuilder().data(...).build()."""
-    ts_req = TimestampRequestBuilder().data(digest_hex.encode("utf-8")).build()
-    req_der = ts_req.as_bytes()
+    """Builds an RFC 3161 TimeStampReq and optionally queries an external TSA server."""
+    req_der = _build_rfc3161_tsq_der(digest_hex)
 
     if not enable_network_tsa:
         return {
