@@ -1,7 +1,9 @@
 import asyncio
+import re
 import uuid
 from collections.abc import AsyncIterable
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, Response
@@ -19,6 +21,7 @@ from backend.app.forensics.rules_engine import (
 )
 from backend.app.legal.generator import generate_legal_notice
 from backend.app.legal.vision_auditor import audit_screenshot_dark_patterns
+from backend.app.reporting.plain_summary import build_plain_english_summary
 from backend.app.telemetry.wiretap import run_twin_probe
 from backend.app.vault.exporter import build_verifiable_evidence_zip
 from backend.app.vault.ledger import (
@@ -38,6 +41,65 @@ app = FastAPI(
     version="2.0.0",
 )
 FastAPIInstrumentor.instrument_app(app)
+
+
+_FIELD_LABELS = {
+    "pricing_breakdown.device_surcharge": "device/phone fee",
+    "pricing_breakdown.geo_surcharge": "location fee",
+    "pricing_breakdown.loyalty_penalty": "returning-customer penalty",
+    "pricing_breakdown.drip_platform_fee": "platform fee",
+    "pricing_breakdown.drip_handling_fee": "handling fee",
+    "pricing_breakdown.battery_surcharge": "low-battery fee",
+    "pricing_breakdown.surge_fee": "surge fee",
+    "pricing_breakdown.insurance_addon": "pre-added insurance",
+    "pricing_breakdown.warranty_addon": "pre-added warranty",
+}
+
+
+def _humanize_evidence_text(raw_text: str) -> str:
+    """Converts raw Python dicts like {'pricing_breakdown.device_surcharge': 200.0} into readable English."""
+    if not raw_text:
+        return raw_text
+
+    def _replace_dict(match: re.Match[str]) -> str:
+        dict_body = match.group(1)
+        pairs = re.findall(r"'([^']+)':\s*([0-9]+(?:\.[0-9]+)?)", dict_body)
+        if not pairs:
+            return match.group(0)
+        parts = []
+        for key, val in pairs:
+            label = _FIELD_LABELS.get(key, key.split(".")[-1].replace("_", " "))
+            amount = float(val)
+            amount_str = f"₹{amount:,.0f}" if amount.is_integer() else f"₹{amount:,.2f}"
+            parts.append(f"{label} ({amount_str})")
+        return "Breakdown: " + ", ".join(parts)
+
+    cleaned = re.sub(r"\{([^}]+)\}", _replace_dict, raw_text)
+    cleaned = cleaned.replace("Surcharge components: Breakdown:", "Extra charges added:")
+    cleaned = cleaned.replace("Treatment persona charged", "A returning/tracked shopper was charged")
+    cleaned = cleaned.replace("vs Control", "compared to")
+    cleaned = cleaned.replace("Mandatory late-stage checkout fees totaling", "Hidden fees added at checkout totaling")
+    cleaned = cleaned.replace("across 1 trial(s).", "in the test.")
+    cleaned = re.sub(r"across (\d+) trial\(s\)\.", r"across \1 repeated tests.", cleaned)
+    return cleaned
+
+
+def _humanize_forensic_report(forensic_report: dict[str, Any]) -> dict[str, Any]:
+    """
+    Rewrites violation descriptions into plain English for everyday readers
+    while keeping the original raw strings under `technical_detail`.
+    """
+    violations = forensic_report.get("violations", [])
+    for v in violations:
+        if isinstance(v, dict):
+            raw_desc = str(v.get("evidence") or v.get("description") or "")
+            if raw_desc and "technical_detail" not in v:
+                v["technical_detail"] = raw_desc
+            if "evidence" in v:
+                v["evidence"] = _humanize_evidence_text(str(v["evidence"]))
+            if "description" in v:
+                v["description"] = _humanize_evidence_text(str(v["description"]))
+    return forensic_report
 
 
 def _build_custom_treatment_persona(
@@ -129,6 +191,7 @@ async def run_enterprise_audit(
                 probe_data["treatment_capture"].get("screenshot_path")
             )
             forensic_report["vision_audit"] = vision_report
+            forensic_report = _humanize_forensic_report(forensic_report)
 
         with tracer.start_as_current_span("cryptographic_merkle_warc_seal"):
             evidence_bundle = {
@@ -153,8 +216,15 @@ async def run_enterprise_audit(
                 complainant_name=complainant_name,
             )
 
+        plain_english_summary = build_plain_english_summary(
+            target_url=target_url,
+            analysis=forensic_report,
+            sealed_record=seal,
+        )
+
         return {
             "audit_id": audit_id,
+            "plain_english_summary": plain_english_summary,
             "cryptographic_seal": seal,
             "forensic_report": forensic_report,
             "legal_notice": legal_notice,
@@ -162,7 +232,10 @@ async def run_enterprise_audit(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Enterprise Audit failed: {type(exc).__name__}: {exc}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Enterprise Audit failed: {type(exc).__name__}: {exc}",
+        )
 
 
 @app.get("/api/v1/audit/stream", response_class=EventSourceResponse)
@@ -207,6 +280,7 @@ async def stream_enterprise_audit(
         forensic_report["vision_audit"] = audit_screenshot_dark_patterns(
             probe_data["treatment_capture"].get("screenshot_path")
         )
+        forensic_report = _humanize_forensic_report(forensic_report)
 
         yield ServerSentEvent(
             event="progress",
@@ -235,10 +309,17 @@ async def stream_enterprise_audit(
             complainant_name=complainant_name,
         )
 
+        plain_english_summary = build_plain_english_summary(
+            target_url=target_url,
+            analysis=forensic_report,
+            sealed_record=seal,
+        )
+
         yield ServerSentEvent(
             event="complete",
             data={
                 "audit_id": audit_id,
+                "plain_english_summary": plain_english_summary,
                 "cryptographic_seal": seal,
                 "forensic_report": forensic_report,
                 "legal_notice": legal_notice,
